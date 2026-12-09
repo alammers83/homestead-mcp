@@ -17,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from homestead import __version__
-from homestead.approvals import ApprovalQueue
+from homestead.approvals import ApprovalQueue, ApprovalRequest
 from homestead.audit import AuditLog
 from homestead.auth import CALLBACK_PATH, GoogleOAuthProvider, OAuthConfig
 from homestead.config import HouseholdConfig
@@ -138,6 +138,63 @@ class App:
     audit: AuditLog
     approvals: ApprovalQueue
 
+    def decide(
+        self, request_id: str, approve: bool, actor: str, reason: str = ""
+    ) -> ApprovalRequest:
+        """A human approves (and runs) or denies a queued request. The CLI and the dashboard
+        both come through here; nothing the agent can call does."""
+        if approve:
+            pending = self.approvals.get(request_id)
+            tool = self.registry.tools.get(pending.tool)
+            req = self.approvals.approve_and_execute(request_id, self.registry.execute_approved)
+            self.audit.record(
+                tool=req.tool,
+                tier=tool.tier.name if tool else "?",
+                actor=actor,
+                outcome=req.status,
+                params=req.params,
+                request_id=req.id,
+                detail=req.error,
+            )
+            return req
+        req = self.approvals.deny(request_id, reason)
+        self.audit.record(
+            tool=req.tool,
+            tier="APPROVAL",
+            actor=actor,
+            outcome="denied",
+            params=req.params,
+            request_id=req.id,
+            detail=reason or None,
+        )
+        return req
+
+    def run_as_human(self, tool: str, params: dict[str, Any], actor: str) -> Any:
+        """Run a WRITE tool for a person (the dashboard), audited under their actor name.
+
+        Only tools registered at WRITE are allowed: a human click is not a path around an
+        APPROVAL-tier tool, and READ tools don't need auditing from the dashboard.
+        """
+        registered = self.registry.tools.get(tool)
+        if registered is None or registered.tier is not Tier.WRITE:
+            raise PolicyError(f"{tool!r} can't be run from the dashboard")
+        try:
+            result = registered.fn(**params)
+        except Exception as exc:
+            self.audit.record(
+                tool=tool,
+                tier=registered.tier.name,
+                actor=actor,
+                outcome="error",
+                params=params,
+                detail=f"{type(exc).__name__}: {exc}",
+            )
+            raise
+        self.audit.record(
+            tool=tool, tier=registered.tier.name, actor=actor, outcome="ok", params=params
+        )
+        return result
+
 
 def state_dir_from_env() -> Path:
     return Path(os.environ.get("HOMESTEAD_STATE_DIR", ".state"))
@@ -244,4 +301,10 @@ def build_app(
     registry.add(recent_activity, Tier.READ)
 
     registry.check_policy_targets()
-    return App(server, registry, audit, approvals)
+    app = App(server, registry, audit, approvals)
+    if oauth is None:
+        # The dashboard's routes skip MCP auth, so they exist only behind Cloud Run IAM.
+        from homestead.dashboard import mount_dashboard
+
+        mount_dashboard(app, cfg)
+    return app

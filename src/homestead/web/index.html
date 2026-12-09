@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Homestead</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233f6f4e'/%3E%3Cpath d='M8 17l8-7 8 7v8h-5v-5h-6v5H8z' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/app/app.css">
+  <script src="/app/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true"></span>
+      <div>
+        <h1>Homestead</h1>
+        <p class="sub" id="subtitle">Loading…</p>
+      </div>
+    </div>
+    <button class="ghost" id="refresh" type="button" title="Refresh">Refresh</button>
+  </header>
+
+  <nav class="tabs" id="tabs" aria-label="Sections">
+    <a href="#today" data-tab="today">Today</a>
+    <a href="#pets" data-tab="pets">Pets</a>
+    <a href="#outdoors" data-tab="outdoors">Outdoors</a>
+    <a href="#garden" data-tab="garden">Garden</a>
+    <a href="#movies" data-tab="movies">Movies</a>
+    <a href="#activity" data-tab="activity">Activity</a>
+  </nav>
+
+  <main id="main" aria-live="polite"></main>
+  <div class="toast" id="toast" role="status" hidden></div>
+</body>
+</html>

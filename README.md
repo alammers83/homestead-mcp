@@ -99,7 +99,7 @@ The pavement temperature is a rule-of-thumb estimate: air temperature plus up to
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                                  # 127 tests, no network needed
+pytest                                  # 145 tests, no network needed
 
 cp config/household.example.yaml config/household.yaml   # git-ignored; make it yours
 export HOMESTEAD_USER_AGENT="homestead-mcp (github.com/alammers83/homestead-mcp)"  # NOAA asks clients to identify themselves
@@ -169,6 +169,29 @@ gcloud run services proxy homestead --region us-east4 --port 8080
 claude mcp add --transport http homestead http://localhost:8080/mcp
 ```
 
+## Dashboard
+
+A web app for seeing everything at a glance and doing the routine things without Claude. It's served by the same service at `/app`:
+
+```bash
+gcloud run services proxy homestead --region us-east4 --port 8080
+open http://localhost:8080/app
+```
+
+| Tab | What's there |
+|---|---|
+| **Today** | Requests waiting for your approval (Approve / Deny), care and vaccines due, low supplies, go/no-go for every activity, and whether to water |
+| **Pets** | Each pet's care tasks (Done), weight history, vaccines and vet visits, supplies with counts, and the homecoming checklist and plan |
+| **Outdoors** | Verdicts, reasons and hour-by-hour detail for any window, plus daylight, tides and trail suggestions |
+| **Garden** | Water today?, logging watering, and the planting calendar |
+| **Movies** | Watchlist with where to stream, search, horror picks, and ratings |
+| **Activity** | The audit log: everything Claude or you did |
+
+How it's kept safe:
+- **Only with IAM.** The dashboard exists only when OAuth is off, so Cloud Run IAM (you, through the proxy) gates every request. With OAuth on, `/app` and `/api` aren't mounted.
+- **Same guardrails as the CLI.** Buttons run WRITE tools only. Approve / Deny goes through the same code as `homestead approve`, and both are audited as `human-ui`. Claude's MCP tools still can't approve anything.
+- **Other websites can't use your session.** The proxy attaches your identity to everything sent to `localhost:8080`, so the API refuses cross-site requests, requires a custom header and JSON for changes, checks the Host header against DNS rebinding, and serves the page with a strict Content-Security-Policy.
+
 ## Connecting Claude's apps (OAuth)
 
 Claude's custom connectors (claude.ai, the desktop app, and the iPhone and Android apps) connect from Anthropic's servers, so they can't use the gcloud proxy. Turning on OAuth lets them in. The service opens to the internet, and every MCP request must carry a token that only your Google account can get.
@@ -227,6 +250,8 @@ src/homestead/
   approvals.py     approval queue (create from MCP; decide from CLI only)
   audit.py         append-only JSONL with redaction
   auth.py          OAuth server for the HTTP transport, Google sign-in, email allowlist
+  dashboard.py     web dashboard routes (/app, /api) and their browser guards
+  web/             the dashboard page: index.html, app.css, app.js (no build step)
   config.py        typed, validated YAML config
   store.py         append-only JSONL records in the state directory
   dates.py         "today" / "tomorrow" / YYYY-MM-DD parsing
