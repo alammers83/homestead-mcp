@@ -78,35 +78,11 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.cmd == "approve":
-            pending = app.approvals.get(args.request_id)
-            tier = (
-                app.registry.tools[pending.tool].tier.name
-                if pending.tool in app.registry.tools
-                else "?"
-            )
-            req = app.approvals.approve_and_execute(args.request_id, app.registry.execute_approved)
-            app.audit.record(
-                tool=req.tool,
-                tier=tier,
-                actor="human-cli",
-                outcome=req.status,
-                params=req.params,
-                request_id=req.id,
-                detail=req.error,
-            )
+            req = app.decide(args.request_id, approve=True, actor="human-cli")
             _print(vars(req))
             return 0 if req.status == "executed" else 1
         if args.cmd == "deny":
-            req = app.approvals.deny(args.request_id, args.reason)
-            app.audit.record(
-                tool=req.tool,
-                tier="APPROVAL",
-                actor="human-cli",
-                outcome="denied",
-                params=req.params,
-                request_id=req.id,
-                detail=args.reason or None,
-            )
+            req = app.decide(args.request_id, approve=False, actor="human-cli", reason=args.reason)
             _print(vars(req))
             return 0
     except ApprovalError as exc:

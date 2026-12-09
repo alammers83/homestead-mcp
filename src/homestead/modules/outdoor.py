@@ -16,6 +16,7 @@ unit-tested without any network access.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, tzinfo
@@ -116,20 +117,31 @@ def parse_gauge(payload: dict[str, Any]) -> GaugeReading | None:
 # --------------------------------------------------------------------------- clients
 
 
+FORECAST_TTL_S = 10 * 60  # NWS updates hourly forecasts about once an hour
+
+
 class OutdoorData:
-    def __init__(self, http: HttpClient) -> None:
+    def __init__(self, http: HttpClient, clock=time.monotonic) -> None:
         self.http = http
+        self.clock = clock
         self._hourly_url: dict[tuple[float, float], str] = {}
+        self._forecast: dict[tuple[float, float], tuple[float, list[HourForecast]]] = {}
 
     def hourly_forecast(self, lat: float, lon: float) -> list[HourForecast]:
+        """Cached for a few minutes, so a dashboard checking every activity makes one call."""
         key = (round(lat, 4), round(lon, 4))
+        cached = self._forecast.get(key)
+        if cached and self.clock() - cached[0] < FORECAST_TTL_S:
+            return cached[1]
         if key not in self._hourly_url:
             points = self.http.get_json(f"{NWS_BASE}/points/{key[0]},{key[1]}")
             url = points.get("properties", {}).get("forecastHourly")
             if not url:
                 raise UpstreamError("NOAA did not return an hourly forecast URL for this location")
             self._hourly_url[key] = url
-        return parse_hourly(self.http.get_json(self._hourly_url[key]))
+        hours = parse_hourly(self.http.get_json(self._hourly_url[key]))
+        self._forecast[key] = (self.clock(), hours)
+        return hours
 
     def latest_gauge(self, gauge: Gauge) -> GaugeReading | None:
         payload = self.http.get_json(
