@@ -20,6 +20,7 @@ EXPECTED_TIERS = {
     "list_pets": Tier.READ,
     "care_status": Tier.READ,
     "log_care": Tier.WRITE,
+    "set_care_date": Tier.WRITE,
     "notify_sitter": Tier.APPROVAL,
     "list_pending_approvals": Tier.READ,
     "recent_activity": Tier.READ,

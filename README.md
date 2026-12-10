@@ -22,7 +22,7 @@ Agentic tools are only as trustworthy as the boundaries around them. Homestead t
 | Tier | What it means | Tools |
 |---|---|---|
 | **READ** | No side effects. Runs freely. | Outdoor: `list_activities`, `check_conditions`, `river_level`, `air_quality`, `tides`, `daylight`, `suggest_trails`<br>Pets: `list_pets`, `care_status`, `vet_status`, `weight_history`, `supplies_status`, `homecoming_plan`, `sitter_packet`, `reminders`<br>Garden: `planting_calendar`, `water_today`<br>Movies: `search_movies`, `horror_picks`, `watchlist`<br>System: `list_pending_approvals`, `recent_activity` |
-| **WRITE** | Local, reversible changes. Runs autonomously, always audited. | `log_care`, `record_vaccine`, `log_vet_visit`, `log_weight`, `record_stock`, `check_off_homecoming`, `log_watering`, `add_to_watchlist`, `mark_watched`, `remove_from_watchlist` |
+| **WRITE** | Local, reversible changes. Runs autonomously, always audited. | `log_care`, `set_care_date`, `record_vaccine`, `log_vet_visit`, `log_weight`, `record_stock`, `check_off_homecoming`, `log_watering`, `add_to_watchlist`, `mark_watched`, `remove_from_watchlist` |
 | **APPROVAL** | Reaches outside the system. Queued; a human must approve. | `notify_sitter`, `send_sitter_packet`, `request_reorder` |
 
 Rules the code enforces, each with tests:
@@ -99,7 +99,7 @@ The pavement temperature is a rule-of-thumb estimate: air temperature plus up to
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                                  # 145 tests, no network needed
+pytest                                  # 151 tests, no network needed
 
 cp config/household.example.yaml config/household.yaml   # git-ignored; make it yours
 export HOMESTEAD_USER_AGENT="homestead-mcp (github.com/alammers83/homestead-mcp)"  # NOAA asks clients to identify themselves
@@ -181,7 +181,7 @@ open http://localhost:8080/app
 | Tab | What's there |
 |---|---|
 | **Today** | Requests waiting for your approval (Approve / Deny), care and vaccines due, low supplies, go/no-go for every activity, and whether to water |
-| **Pets** | Each pet's care tasks (Done), weight history, vaccines and vet visits, supplies with counts, and the homecoming checklist and plan |
+| **Pets** | Each pet's care tasks (Done, or set the date it was last done), weight history, vaccines and vet visits, supplies with counts, and the homecoming checklist and plan |
 | **Outdoors** | Verdicts, reasons and hour-by-hour detail for any window, plus daylight, tides and trail suggestions |
 | **Garden** | Water today?, logging watering, and the planting calendar |
 | **Movies** | Watchlist with where to stream, search, horror picks, and ratings |

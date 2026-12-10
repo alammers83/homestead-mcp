@@ -120,6 +120,27 @@ class Dashboard(unittest.TestCase):
         ]
         self.assertEqual(nails[0]["status"], "ok")
 
+    def test_setting_a_care_date_from_the_app(self):
+        self.post(
+            "/api/action", {"tool": "log_care", "params": {"pet": "ripley", "task": "heartworm"}}
+        )
+        r = self.post(
+            "/api/action",
+            {
+                "tool": "set_care_date",
+                "params": {"pet": "ripley", "task": "heartworm", "done_on": "2026-09-23"},
+            },
+        )
+        self.assertEqual(r.status_code, 200, r.text)
+        s = self.client.get("/api/summary").json()
+        hw = [
+            i
+            for i in s["care"]["data"]["items"]
+            if i["pet"] == "Ripley" and i["task"] == "heartworm"
+        ]
+        self.assertEqual(hw[0]["next_due"], "2026-10-23")
+        self.assertEqual(self.app.audit.tail(1)[0]["actor"], "human-ui")
+
     def test_bad_input_comes_back_as_a_message(self):
         r = self.post(
             "/api/action", {"tool": "log_care", "params": {"pet": "ghost", "task": "nails"}}

@@ -244,6 +244,7 @@ def build_app(
     registry.add(pack.list_pets, Tier.READ)
     registry.add(pack.care_status, Tier.READ)
     registry.add(pack.log_care, Tier.WRITE)
+    registry.add(pack.set_care_date, Tier.WRITE)
     registry.add(pack.notify_sitter, Tier.APPROVAL)
 
     vet = VetTools(cfg, state_dir, now)
