@@ -6,6 +6,9 @@ locals {
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "sts.googleapis.com",
+    # Google Maps Platform, used with the optional maps key (air quality and pollen)
+    "airquality.googleapis.com",
+    "pollen.googleapis.com",
   ]
   labels = { app = "homestead", managed-by = "terraform" }
 
@@ -14,6 +17,7 @@ locals {
     airnow = "HOMESTEAD_AIRNOW_API_KEY"
     pollen = "HOMESTEAD_POLLEN_API_KEY"
     tmdb   = "HOMESTEAD_TMDB_TOKEN"
+    maps   = "HOMESTEAD_GOOGLE_MAPS_API_KEY"
     # Google OAuth client secret; required when public_url is set.
     google-oauth = "HOMESTEAD_GOOGLE_CLIENT_SECRET"
   }

@@ -335,17 +335,21 @@ class OutdoorTools:
         report: dict[str, Any] = {"aqi": "not configured", "pollen": "not configured"}
         aqi = pollen = None
         findings: list[tuple[str, str]] = []
-        if self.air and self.air.has_aqi():
+        source = self.air.aqi_source() if self.air else None
+        if source:
+            report["aqi_source"] = source
             try:
-                aqi = self.air.aqi(home.lat, home.lon, day, today)
-                report["aqi"] = [asdict(r) for r in aqi] or "no AirNow data for that day"
+                aqi = self.air.aqi(home.lat, home.lon, day, today, self.cfg.tz, self.now())
+                report["aqi"] = [asdict(r) for r in aqi] or f"no {source} data for that day"
             except UpstreamError as exc:
-                findings.append((CAUTION, "couldn't get air quality from AirNow"))
+                findings.append((CAUTION, f"couldn't get air quality from {source}"))
                 report["aqi"] = f"unavailable: {exc}"
         if self.air and self.air.has_pollen():
             try:
                 pollen = self.air.pollen(home.lat, home.lon, day, today)
-                report["pollen"] = [asdict(r) for r in pollen] or "no pollen forecast for that day"
+                report["pollen"] = [asdict(r) for r in pollen] or (
+                    "no pollen reported (out of season, or past the 5-day forecast)"
+                )
             except UpstreamError as exc:
                 report["pollen"] = f"unavailable: {exc}"
         return findings + air_findings(aqi, pollen, self.cfg.air_quality), report
@@ -432,7 +436,7 @@ class OutdoorTools:
         )
         sources = ["NOAA National Weather Service"] + (["USGS Water Data API"] if gauge else [])
         if isinstance(air_report["aqi"], list):
-            sources.append("EPA AirNow")
+            sources.append(air_report["aqi_source"])
         if isinstance(air_report["pollen"], list):
             sources.append("Google Pollen API")
         if act.show_tides:
