@@ -103,6 +103,21 @@ class Dashboard(unittest.TestCase):
             wl = self.client.get("/api/movies").json()
         self.assertEqual([m["title"] for m in wl["data"]["to_watch"]], ["The Thing"])
 
+    def test_movies_include_your_tmdb_account_when_connected(self):
+        acct = '{"account_id": "acct123", "access_token": "user-token"}'
+        with mock.patch.dict(
+            os.environ, {"HOMESTEAD_TMDB_TOKEN": "t", "HOMESTEAD_TMDB_ACCOUNT": acct}
+        ):
+            out = self.client.get("/api/movies").json()
+            cfg = self.client.get("/api/summary").json()["config"]
+        self.assertTrue(cfg["has_tmdb_account"])
+        self.assertEqual(len(out["account"]["data"]["watchlist"]), 2)
+        self.assertEqual(out["data"]["to_watch"], [])
+
+    def test_outdoor_includes_air(self):
+        out = self.client.get("/api/outdoor?day=today&start_hour=9&duration_hours=2").json()
+        self.assertEqual(out["air"]["data"]["aqi"], "not configured")
+
     # ---------------------------------------------------------------- writes
 
     def test_logging_care_from_the_app_is_audited_as_you(self):

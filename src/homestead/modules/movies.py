@@ -4,12 +4,19 @@ Needs a free TMDB API Read Access Token in HOMESTEAD_TMDB_TOKEN (Secret Manager 
 prod): https://www.themoviedb.org/settings/api. It's sent as a Bearer header, never
 in the URL. Streaming availability is TMDB's, sourced from JustWatch.
 
+Optionally, HOMESTEAD_TMDB_ACCOUNT holds a TMDB *user* access token for your own account,
+as JSON {"account_id": ..., "access_token": ...}, from TMDB's one-time approval flow.
+With it, tmdb_lists reads your TMDB watchlist and ratings. Homestead only reads your
+account; it never changes it.
+
 This product uses the TMDB API but is not endorsed or certified by TMDB.
 """
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -19,7 +26,10 @@ from homestead.http import HttpClient
 from homestead.store import JsonlStore
 
 TMDB = "https://api.themoviedb.org/3"
+TMDB4 = "https://api.themoviedb.org/4"
 TOKEN_ENV = "HOMESTEAD_TMDB_TOKEN"  # noqa: S105 (env var name, not a secret)
+ACCOUNT_ENV = "HOMESTEAD_TMDB_ACCOUNT"
+MAX_ACCOUNT_PAGES = 5  # 20 a page: your 100 most recent of each list
 HORROR = 27
 ATTRIBUTION = (
     "This product uses the TMDB API but is not endorsed or certified by TMDB. "
@@ -105,6 +115,43 @@ class MovieTools:
         return self.http.get_json(
             f"{TMDB}{path}", params, headers={"Authorization": f"Bearer {token}"}
         )
+
+    @staticmethod
+    def _account() -> tuple[str, str] | None:
+        raw = os.environ.get(ACCOUNT_ENV)
+        if not raw:
+            return None
+        try:
+            data = json.loads(raw)
+            account_id, token = str(data["account_id"]), str(data["access_token"])
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValueError(
+                f"{ACCOUNT_ENV} must be JSON with account_id and access_token"
+            ) from exc
+        if not re.fullmatch(r"[A-Za-z0-9]{1,64}", account_id):
+            raise ValueError(f"{ACCOUNT_ENV} has an unexpected account_id")
+        return account_id, token
+
+    def has_account(self) -> bool:
+        return bool(os.environ.get(ACCOUNT_ENV))
+
+    def _account_list(self, kind: str) -> list[dict[str, Any]]:
+        """All pages (up to a cap) of your TMDB watchlist or rated movies, newest first."""
+        account = self._account()
+        if account is None:
+            raise ValueError("Your TMDB account isn't connected")
+        account_id, token = account
+        out: list[dict[str, Any]] = []
+        for page in range(1, MAX_ACCOUNT_PAGES + 1):
+            payload = self.http.get_json(
+                f"{TMDB4}/account/{account_id}/movie/{kind}",
+                {"page": page, "sort_by": "created_at.desc"},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            out += payload.get("results") or []
+            if page >= int(payload.get("total_pages") or 1):
+                break
+        return out
 
     def _providers(self, tmdb_id: int) -> dict[str, Any]:
         region = (self._get(f"/movie/{tmdb_id}/watch/providers").get("results") or {}).get(
@@ -193,6 +240,9 @@ class MovieTools:
             params["with_keywords"] = self._keyword_id(subgenre)
 
         seen = set(fold_watchlist(self.events.entries()))
+        if self.has_account():  # don't suggest what's already on your TMDB lists
+            for kind in ("watchlist", "rated"):
+                seen |= {m["id"] for m in self._account_list(kind)}
         candidates = []
         for page in (1, 2):
             payload = self._get("/discover/movie", {**params, "page": page})
@@ -244,6 +294,29 @@ class MovieTools:
             )
         out["days_until_halloween"] = days_until_halloween(self._today())
         return out
+
+    def tmdb_lists(self, where_to_stream: bool = True) -> dict[str, Any]:
+        """Your own TMDB account's watchlist and rated movies (read-only).
+
+        Args:
+            where_to_stream: also look up streaming for the first few watchlist titles.
+        """
+        watch = [summarize(m) for m in self._account_list("watchlist")]
+        rated = []
+        for m in self._account_list("rated"):
+            r = m.get("account_rating") or {}
+            rated.append(
+                {**summarize(m), "your_rating": r.get("value"), "rated_at": r.get("created_at")}
+            )
+        if where_to_stream:
+            for item in watch[:MAX_PROVIDER_LOOKUPS]:
+                item["where"] = self._providers(item["tmdb_id"])
+        return {
+            "watchlist": watch,
+            "rated": rated,
+            "note": "Read from your TMDB account. Homestead doesn't change it.",
+            "attribution": ATTRIBUTION,
+        }
 
     def add_to_watchlist(self, tmdb_id: int, note: str = "") -> dict[str, Any]:
         """Add a movie to the watchlist (get the tmdb_id from search_movies or horror_picks).

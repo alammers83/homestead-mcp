@@ -277,6 +277,7 @@ def build_app(
     registry.add(movies.search_movies, Tier.READ)
     registry.add(movies.horror_picks, Tier.READ)
     registry.add(movies.watchlist, Tier.READ)
+    registry.add(movies.tmdb_lists, Tier.READ)
     registry.add(movies.add_to_watchlist, Tier.WRITE)
     registry.add(movies.mark_watched, Tier.WRITE)
     registry.add(movies.remove_from_watchlist, Tier.WRITE)
