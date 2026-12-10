@@ -38,13 +38,13 @@ variable "sitter_webhook_enabled" {
 }
 
 variable "enabled_api_keys" {
-  description = "API keys to wire into the service from Secret Manager: airnow, pollen, tmdb, google-oauth. Add a secret version before listing one."
+  description = "API keys to wire into the service from Secret Manager: airnow, pollen, tmdb, maps, google-oauth. Add a secret version before listing one."
   type        = list(string)
   default     = []
 
   validation {
-    condition     = alltrue([for k in var.enabled_api_keys : contains(["airnow", "pollen", "tmdb", "google-oauth"], k)])
-    error_message = "enabled_api_keys may contain only airnow, pollen, tmdb, google-oauth."
+    condition     = alltrue([for k in var.enabled_api_keys : contains(["airnow", "pollen", "tmdb", "maps", "google-oauth"], k)])
+    error_message = "enabled_api_keys may contain only airnow, pollen, tmdb, maps, google-oauth."
   }
 }
 

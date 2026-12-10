@@ -32,6 +32,10 @@ class HttpClient(Protocol):
 
     def post_form(self, url: str, form: dict[str, str]) -> Any: ...
 
+    def post_json_read(
+        self, url: str, body: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> Any: ...
+
 
 class UrllibClient:
     def __init__(self, user_agent: str = DEFAULT_USER_AGENT, timeout: float = 10.0) -> None:
@@ -79,6 +83,27 @@ class UrllibClient:
         )
         with self._open(req) as resp:
             return resp.status
+
+    def post_json_read(
+        self, url: str, body: dict[str, Any], headers: dict[str, str] | None = None
+    ) -> Any:
+        """POST JSON and parse a JSON reply (Google's Air Quality API)."""
+        req = urllib.request.Request(  # noqa: S310
+            url,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "User-Agent": self.user_agent,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                **(headers or {}),
+            },
+        )
+        with self._open(req) as resp:
+            try:
+                return json.load(resp)
+            except json.JSONDecodeError:
+                raise UpstreamError(f"{_safe(url)} returned invalid JSON") from None
 
     def post_form(self, url: str, form: dict[str, str]) -> Any:
         """POST application/x-www-form-urlencoded and parse a JSON reply (OAuth token endpoints)."""

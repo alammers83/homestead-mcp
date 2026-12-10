@@ -233,6 +233,38 @@ class FakeHttp:
         return 200
 
     google_claims: dict | None = None  # set by OAuth tests: the ID token Google "returns"
+    google_aq_now: int = 38  # US EPA AQI from currentConditions:lookup
+    google_aq_hours: tuple = (40, 55, 120, 60)  # hourly forecast AQIs, from 17:00Z
+    aq_posts: list | None = None
+
+    def post_json_read(self, url: str, body: dict, headers: dict | None = None) -> Any:
+        assert url.startswith("https://airquality.googleapis.com/v1/"), url
+        assert headers and headers.get("X-Goog-Api-Key"), "key must travel in the header"
+        assert body["extraComputations"] == ["LOCAL_AQI"]
+        if self.aq_posts is None:
+            self.aq_posts = []
+        self.aq_posts.append((url, body))
+
+        def idx(aqi):
+            return [
+                {
+                    "code": "usa_epa",
+                    "aqi": aqi,
+                    "category": "Good air quality"
+                    if aqi <= 50
+                    else "Unhealthy for sensitive groups",
+                    "dominantPollutant": "o3",
+                }
+            ]
+
+        if url.endswith("currentConditions:lookup"):
+            return {"dateTime": "2026-10-17T12:00:00Z", "indexes": idx(self.google_aq_now)}
+        return {
+            "hourlyForecasts": [
+                {"dateTime": f"2026-10-17T{17 + i:02d}:00:00Z", "indexes": idx(a)}
+                for i, a in enumerate(self.google_aq_hours)
+            ]
+        }
 
     def post_form(self, url: str, form: dict) -> Any:
         self.posts.append((url, form))

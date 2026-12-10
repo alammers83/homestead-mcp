@@ -165,6 +165,68 @@ class AirQualityChecks(unittest.TestCase):
         self.assertIsNone(ctx.exception.__cause__)
 
 
+MAPS = {"HOMESTEAD_GOOGLE_MAPS_API_KEY": "maps-secret"}
+
+
+class GoogleAirQuality(unittest.TestCase):
+    def setUp(self):
+        self.env = mock.patch.dict(os.environ, MAPS)
+        self.env.start()
+        for k in KEYS:
+            os.environ.pop(k, None)
+        self.addCleanup(self.env.stop)
+
+    def test_one_maps_key_covers_air_and_pollen(self):
+        http = FakeHttp()
+        app, *_ = make_app(http)
+        out = call(app, "air_quality")
+        self.assertEqual(out["aqi_source"], "Google Air Quality")
+        kinds = [r["kind"] for r in out["aqi"]]
+        self.assertEqual(kinds[0], "now")
+        self.assertEqual(out["aqi"][1]["aqi"], 120)  # the worst forecast hour
+        self.assertEqual(kinds[1], "forecast peak, 3pm")  # 19:00Z is 3pm EDT
+        self.assertIsInstance(out["pollen"], list)  # pollen came from the same key
+        pollen_headers = [
+            hd for u, hd in zip(http.gets, http.headers, strict=True) if "pollen" in u
+        ]
+        self.assertEqual(pollen_headers[0]["X-Goog-Api-Key"], "maps-secret")
+        self.assertFalse(any("maps-secret" in u for u in http.gets), "key must not be in a URL")
+        self.assertFalse(any("airnow" in u for u in http.gets))
+
+    def test_unhealthy_forecast_hour_is_caution(self):
+        app, *_ = make_app(FakeHttp())
+        out = call(app, "check_conditions", {"activity": "hike", "start_hour": 9})
+        self.assertEqual(out["verdict"], CAUTION)
+        self.assertIn("Google Air Quality", out["sources"])
+        self.assertTrue(any("air quality 120" in r for r in out["reasons"]))
+
+    def test_forecast_window_is_the_rest_of_that_local_day(self):
+        http = FakeHttp()
+        app, *_ = make_app(http)
+        call(app, "air_quality", {"day": "tomorrow"})
+        ((url, body),) = http.aq_posts  # no current-conditions call for tomorrow
+        self.assertTrue(url.endswith("forecast:lookup"))
+        # Oct 18 local (EDT) is 04:00Z to 03:00Z the next day (23 hours later)
+        self.assertEqual(
+            body["period"], {"startTime": "2026-10-18T04:00:00Z", "endTime": "2026-10-19T03:00:00Z"}
+        )
+
+    def test_beyond_the_96_hour_forecast_only_skips(self):
+        http = FakeHttp()
+        app, *_ = make_app(http)
+        out = call(app, "air_quality", {"day": "2026-10-23"})
+        self.assertEqual(http.aq_posts, None)
+        self.assertIn("no Google Air Quality data", out["aqi"])
+
+    def test_airnow_is_the_fallback_without_a_maps_key(self):
+        os.environ.pop("HOMESTEAD_GOOGLE_MAPS_API_KEY")
+        with mock.patch.dict(os.environ, KEYS):
+            app, _, http, _ = make_app()
+            out = call(app, "air_quality")
+        self.assertEqual(out["aqi_source"], "EPA AirNow")
+        self.assertTrue(any("airnow" in u for u in http.gets))
+
+
 class Tides(unittest.TestCase):
     def test_tides_tool(self):
         app, *_ = make_app()

@@ -76,8 +76,9 @@ flowchart LR
 - sunrise, sunset and the pavement-temperature estimate, computed locally
 
 Optional, each with a free key (the feature is skipped without one):
-- EPA AirNow for air quality: `HOMESTEAD_AIRNOW_API_KEY`
-- the Google Pollen API for pollen (AirNow has no pollen data): `HOMESTEAD_POLLEN_API_KEY`
+- Google Maps Platform for air quality and pollen: `HOMESTEAD_GOOGLE_MAPS_API_KEY`, a key with the Air Quality and Pollen APIs enabled. Air quality is the US EPA AQI: the current reading plus the worst hour forecast for the day, up to 96 hours out. Google keys travel in a header, never in a URL.
+- EPA AirNow for air quality, used only when there's no Maps key: `HOMESTEAD_AIRNOW_API_KEY`
+- an older pollen-only Google key, used only when there's no Maps key: `HOMESTEAD_POLLEN_API_KEY`
 - TMDB for movies: `HOMESTEAD_TMDB_TOKEN`, the API Read Access Token. *This product uses the TMDB API but is not endorsed or certified by TMDB.* Streaming availability comes from JustWatch via TMDB.
 
 The pavement temperature is a rule-of-thumb estimate: air temperature plus up to 60°F, scaled by sun height and cloud cover. Trails come from your config, because there's no good free trails API.
@@ -157,6 +158,7 @@ terraform apply
 printf %s "$AIRNOW_KEY" | gcloud secrets versions add homestead-airnow-key --data-file=-
 printf %s "$POLLEN_KEY" | gcloud secrets versions add homestead-pollen-key --data-file=-
 printf %s "$TMDB_TOKEN" | gcloud secrets versions add homestead-tmdb-key --data-file=-
+printf %s "$GOOGLE_MAPS_KEY" | gcloud secrets versions add homestead-maps-key --data-file=-
 ```
 
 After editing your real `household.yaml`, upload it as a new secret version with the same `gcloud secrets versions add homestead-household-config` command. New Cloud Run instances read the latest version.

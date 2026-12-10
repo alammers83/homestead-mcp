@@ -4,7 +4,7 @@ github_repo     = "alammers83/homestead-mcp"
 invoker_members = ["user:you@example.com"]
 
 # After adding a secret version for each (see README), list the ones to wire in:
-# enabled_api_keys = ["airnow", "tmdb"]
+# enabled_api_keys = ["airnow", "tmdb", "maps"]
 
 # OAuth, for Claude's web, desktop and phone connectors (see README). Leave unset to
 # keep the service IAM-only.
