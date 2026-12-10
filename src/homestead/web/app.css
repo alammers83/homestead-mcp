@@ -147,6 +147,8 @@ td { padding: 6px 8px 6px 0; border-top: 1px solid var(--line); vertical-align: 
 }
 
 .warn-text { color: var(--warn); }
+.set-date { margin-top: 2px; }
+.set-date summary { font-size: 12px; }
 .w80 { width: 80px; }
 .grow-input { flex: 1; min-width: 200px; }
 .badge.tag { margin: 2px 4px 0 0; }

@@ -146,15 +146,26 @@ function approvalsCard() {
       h("button", { class: "danger", onclick: () => decide(r, "deny") }, "Deny"))));
 }
 
+function localToday() { return new Date().toLocaleDateString("en-CA", { timeZone: tz() }); }
+
 function careRow(i, showPet) {
   const kind = i.status === "overdue" ? "bad" : i.status === "ok" ? "ok" : "warn";
   const pet = state.summary.config.pets.find((p) => p.name === i.pet);
+  const petKey = pet ? pet.key : i.pet;
+  // On the Pets tab each task also gets "Set date…" to fix or backfill when it was last done.
+  const setDate = showPet ? null : h("details", { class: "set-date" }, h("summary", {}, "Set date…"),
+    h("form", { class: "inline", onsubmit: (e) => { e.preventDefault();
+      const d = formValues(e.target).done_on;
+      act("set_care_date", { pet: petKey, task: i.task, done_on: d }, `${i.label} for ${i.pet} set to ${dayOnly(d)}`); } },
+      h("input", { type: "date", name: "done_on", max: localToday(), required: true }),
+      h("button", { type: "submit" }, "Set")));
   return h("div", { class: "row" },
     h("div", { class: "grow" },
       h("div", { class: "title" }, showPet ? `${i.pet} · ${i.label}` : i.label),
-      h("div", { class: "muted small" }, i.last_done ? `Last ${when(i.last_done, { hour: undefined, minute: undefined })} · next ${dayOnly(i.next_due)}` : "Never logged")),
+      h("div", { class: "muted small" }, i.last_done ? `Last ${when(i.last_done, { hour: undefined, minute: undefined })} · next ${dayOnly(i.next_due)}` : "Never logged"),
+      setDate),
     badge(i.status === "overdue" ? `${i.days_overdue}d overdue` : i.status, kind),
-    h("button", { onclick: () => act("log_care", { pet: pet ? pet.key : i.pet, task: i.task }, `Logged ${i.label} for ${i.pet}`) }, "Done"));
+    h("button", { onclick: () => act("log_care", { pet: petKey, task: i.task }, `Logged ${i.label} for ${i.pet}`) }, "Done"));
 }
 
 function viewToday() {

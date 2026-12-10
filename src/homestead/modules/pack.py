@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from homestead.config import HouseholdConfig, Pet
+from homestead.dates import past_day
 from homestead.http import HttpClient
 from homestead.store import JsonlStore
 
@@ -34,13 +35,20 @@ class PackTools:
     # ------------------------------------------------------------------ helpers
 
     def _last_done(self) -> dict[tuple[str, str], datetime]:
-        last: dict[tuple[str, str], datetime] = {}
+        """Latest time each (pet, task) was done.
+
+        The log is append-only, so a correction (from set_care_date) is a new line that
+        voids the earlier lines for that task dated after it; the voided lines stay in the
+        file for the record.
+        """
+        history: dict[tuple[str, str], list[datetime]] = {}
         for e in self.log.entries():
             at = datetime.fromisoformat(e["at"])
             key = (e["pet"], e["task"])
-            if key not in last or at > last[key]:
-                last[key] = at
-        return last
+            if e.get("correction"):
+                history[key] = [d for d in history.get(key, []) if d <= at]
+            history.setdefault(key, []).append(at)
+        return {k: max(v) for k, v in history.items() if v}
 
     def _pet(self, pet: str) -> Pet:
         return find_pet(self.cfg, pet)
@@ -143,6 +151,42 @@ class PackTools:
             raise ValueError(f"{p.name} has no task {task!r}. Options: {[c.key for c in p.care]}")
         entry = {"pet": p.key, "task": task, "at": self.now().isoformat(), "note": note[:280]}
         return {"logged": self.log.append(entry)}
+
+    def set_care_date(self, pet: str, task: str, done_on: str, note: str = "") -> dict[str, Any]:
+        """Set when a care task was last done, e.g. to fix a date or record one you forgot.
+
+        Anything logged for this task after that date is set aside (kept in the log, but
+        no longer counted), so the next due date is figured from the date you give.
+
+        Args:
+            pet: pet name or key.
+            task: task key from list_pets.
+            done_on: the day it was actually done: "today", "yesterday", or YYYY-MM-DD.
+            note: optional short note.
+        """
+        p = self._pet(pet)
+        if task not in {c.key for c in p.care}:
+            raise ValueError(f"{p.name} has no task {task!r}. Options: {[c.key for c in p.care]}")
+        tz = self.cfg.tz
+        day = past_day(done_on, self.now().astimezone(tz).date())
+        at = datetime(
+            day.year, day.month, day.day, 12, tzinfo=tz
+        )  # midday: the date is what counts
+        voided = [
+            e["at"]
+            for e in self.log.entries()
+            if (e["pet"], e["task"]) == (p.key, task) and datetime.fromisoformat(e["at"]) > at
+        ]
+        entry = {
+            "pet": p.key,
+            "task": task,
+            "at": at.isoformat(),
+            "note": note[:280],
+            "correction": True,
+            "recorded_at": self.now().isoformat(),
+        }
+        self.log.append(entry)
+        return {"pet": p.name, "task": task, "last_done": day.isoformat(), "set_aside": voided}
 
     def notify_sitter(self, message: str) -> dict[str, Any]:
         """Send a message to the pet sitter. Requires human approval before it is delivered.

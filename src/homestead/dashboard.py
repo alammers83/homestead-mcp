@@ -59,6 +59,7 @@ SECURITY_HEADERS = {
 # refuses any tool not registered at WRITE, so policy can't widen this.
 UI_WRITES = {
     "log_care",
+    "set_care_date",
     "record_vaccine",
     "log_vet_visit",
     "log_weight",
