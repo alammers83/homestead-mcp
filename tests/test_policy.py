@@ -51,6 +51,7 @@ EXPECTED_TIERS = {
     "search_movies": Tier.READ,
     "horror_picks": Tier.READ,
     "watchlist": Tier.READ,
+    "tmdb_lists": Tier.READ,
     "add_to_watchlist": Tier.WRITE,
     "mark_watched": Tier.WRITE,
     "remove_from_watchlist": Tier.WRITE,

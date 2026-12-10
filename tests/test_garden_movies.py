@@ -182,5 +182,47 @@ class MoviesEndToEnd(unittest.TestCase):
             call(app, "remove_from_watchlist", {"tmdb_id": 377})
 
 
+ACCOUNT = {"HOMESTEAD_TMDB_ACCOUNT": '{"account_id": "acct123", "access_token": "user-token"}'}
+
+
+class TmdbAccount(unittest.TestCase):
+    def test_reads_your_watchlist_and_ratings(self):
+        app, _, http, _ = make_app()
+        with mock.patch.dict(os.environ, {**TMDB_ENV, **ACCOUNT}):
+            out = call(app, "tmdb_lists")
+        self.assertEqual(
+            [m["title"] for m in out["watchlist"]], ["A Nightmare on Elm Street", "The Thing"]
+        )  # both pages
+        self.assertEqual(
+            (out["rated"][0]["title"], out["rated"][0]["your_rating"]), ("Halloween", 9)
+        )
+        self.assertIn("where", out["watchlist"][0])
+        self.assertFalse(any("user-token" in u for u in http.gets))
+
+    def test_never_writes_to_your_account(self):
+        app, _, http, _ = make_app()
+        with mock.patch.dict(os.environ, {**TMDB_ENV, **ACCOUNT}):
+            call(app, "tmdb_lists")
+            call(app, "add_to_watchlist", {"tmdb_id": 1091})
+            call(app, "mark_watched", {"tmdb_id": 1091, "rating": 5})
+        self.assertFalse([p for p in http.posts if "themoviedb" in p[0]])
+
+    def test_picks_skip_whats_on_your_tmdb_lists(self):
+        app, *_ = make_app()
+        with mock.patch.dict(os.environ, {**TMDB_ENV, **ACCOUNT}):
+            out = call(app, "horror_picks")
+        self.assertEqual(out["picks"], [])  # all three sample films are on your TMDB lists
+
+    def test_not_connected_or_bad_json(self):
+        app, *_ = make_app()
+        with mock.patch.dict(os.environ, TMDB_ENV):
+            os.environ.pop("HOMESTEAD_TMDB_ACCOUNT", None)
+            with self.assertRaises(ToolError):
+                call(app, "tmdb_lists")
+        bad = {**TMDB_ENV, "HOMESTEAD_TMDB_ACCOUNT": "oops"}
+        with mock.patch.dict(os.environ, bad), self.assertRaises(ToolError):
+            call(app, "tmdb_lists")
+
+
 if __name__ == "__main__":
     unittest.main()

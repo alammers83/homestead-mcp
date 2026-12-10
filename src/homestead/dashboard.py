@@ -137,6 +137,7 @@ def _config_view(cfg: HouseholdConfig) -> dict[str, Any]:
         "has_tides": cfg.tides is not None,
         "has_homecoming": cfg.homecoming is not None,
         "has_movies": bool(os.environ.get("HOMESTEAD_TMDB_TOKEN")),
+        "has_tmdb_account": bool(os.environ.get("HOMESTEAD_TMDB_ACCOUNT")),
     }
 
 
@@ -235,6 +236,7 @@ def mount_dashboard(app: App, cfg: HouseholdConfig) -> None:
                     for key in cfg.activities
                 },
                 "daylight": _safe(fns["daylight"], day=day),
+                "air": _safe(fns["air_quality"], day=day),
             }
             if cfg.trails:
                 out["trails"] = _safe(
@@ -267,9 +269,14 @@ def mount_dashboard(app: App, cfg: HouseholdConfig) -> None:
             kwargs = {k: q[k][:40] for k in ("subgenre", "decade") if q.get(k)}
             result = await anyio.to_thread.run_sync(lambda: _safe(fns["horror_picks"], **kwargs))
         else:
-            result = await anyio.to_thread.run_sync(
-                lambda: _safe(fns["watchlist"], include_watched=True)
-            )
+
+            def both() -> dict[str, Any]:
+                out = _safe(fns["watchlist"], include_watched=True)
+                if os.environ.get("HOMESTEAD_TMDB_ACCOUNT"):
+                    out["account"] = _safe(fns["tmdb_lists"])
+                return out
+
+            result = await anyio.to_thread.run_sync(both)
         return _json(result)
 
     # ------------------------------------------------------------------ writes

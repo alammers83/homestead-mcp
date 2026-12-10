@@ -18,6 +18,8 @@ locals {
     pollen = "HOMESTEAD_POLLEN_API_KEY"
     tmdb   = "HOMESTEAD_TMDB_TOKEN"
     maps   = "HOMESTEAD_GOOGLE_MAPS_API_KEY"
+    # Your TMDB user access token, as JSON {"account_id", "access_token"} (read-only use).
+    tmdb-account = "HOMESTEAD_TMDB_ACCOUNT"
     # Google OAuth client secret; required when public_url is set.
     google-oauth = "HOMESTEAD_GOOGLE_CLIENT_SECRET"
   }

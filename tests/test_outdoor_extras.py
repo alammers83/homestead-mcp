@@ -218,6 +218,14 @@ class GoogleAirQuality(unittest.TestCase):
         self.assertEqual(http.aq_posts, None)
         self.assertIn("no Google Air Quality data", out["aqi"])
 
+    def test_air_is_looked_up_once_for_several_activities(self):
+        http = FakeHttp()
+        app, *_ = make_app(http)
+        for act in ("hike", "run", "dog_walk"):
+            call(app, "check_conditions", {"activity": act, "start_hour": 9})
+        call(app, "air_quality")
+        self.assertEqual(len(http.aq_posts), 2)  # current + forecast, once
+
     def test_airnow_is_the_fallback_without_a_maps_key(self):
         os.environ.pop("HOMESTEAD_GOOGLE_MAPS_API_KEY")
         with mock.patch.dict(os.environ, KEYS):

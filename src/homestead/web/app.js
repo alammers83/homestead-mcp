@@ -195,7 +195,7 @@ function viewToday() {
         const act = s.config.activities.find((a) => a.key === key);
         return h("div", { class: "chip", onclick: () => { location.hash = "outdoors"; } },
           act ? act.label : key, r.error ? badge("?", "warn") : badge(r.data.verdict.replace("_", "-"), r.data.verdict));
-      })),
+      }), airChip(o.air)),
     o && !o.error ? h("p", { class: "muted small" }, `${state.outdoorQuery.day === "today" ? "Today" : "Tomorrow"}, ${state.outdoorQuery.hours}h from ${state.outdoorQuery.start}:00`) : null));
 
   if (s.config.has_garden) {
@@ -275,6 +275,33 @@ function viewPets() {
   return h("div", { class: "grid" }, out);
 }
 
+function aqiKind(aqi) { return aqi <= 50 ? "ok" : aqi <= 100 ? "warn" : "bad"; }
+
+function airChip(air) {
+  const d = air?.data;
+  if (!d || !Array.isArray(d.aqi) || !d.aqi.length) return null;
+  const worst = d.aqi.reduce((a, b) => (b.aqi > a.aqi ? b : a));
+  return h("div", { class: "chip", onclick: () => { location.hash = "outdoors"; } }, "Air", badge(`AQI ${worst.aqi}`, aqiKind(worst.aqi)));
+}
+
+function airCard(air) {
+  return card("Air & pollen", air?.data?.aqi_source ? h("span", { class: "muted small" }, air.data.aqi_source) : null,
+    section(air, (d) => {
+      const rows = [];
+      if (typeof d.aqi === "string") rows.push(h("p", { class: "muted" }, d.aqi === "not configured" ? "Air quality isn't set up (needs the Google Maps or AirNow key)." : d.aqi));
+      else for (const r of d.aqi) rows.push(h("div", { class: "row" },
+        h("div", { class: "grow" }, h("div", { class: "title" }, label(r.kind)),
+          h("div", { class: "muted small" }, `${r.category} · ${String(r.pollutant).toUpperCase()}`)),
+        badge(`AQI ${r.aqi}`, aqiKind(r.aqi))));
+      rows.push(h("h3", {}, "Pollen"));
+      if (typeof d.pollen === "string") rows.push(h("p", { class: "muted small" }, d.pollen === "not configured" ? "Pollen isn't set up." : d.pollen));
+      else rows.push(h("ul", { class: "plain" }, d.pollen.map((p) => h("li", {}, `${p.plant} `,
+        badge(`${p.category} (${p.index}/5)`, p.index >= 4 ? "bad" : p.index >= 3 ? "warn" : "ok")))));
+      if (d.flags?.length) rows.push(h("ul", { class: "reasons" }, d.flags.map((f) => h("li", {}, f))));
+      return h("div", {}, rows);
+    }));
+}
+
 function viewOutdoors() {
   const q = state.outdoorQuery || nextHourDefaults();
   const hours = [...Array(18).keys()].map((i) => i + 5);
@@ -299,6 +326,7 @@ function viewOutdoors() {
             h("td", {}, `${hr.precip_pct}%`), hr.pavement_est_f !== undefined ? h("td", {}, `${hr.pavement_est_f}°`) : null, h("td", {}, hr.summary))))) : null,
         d.river ? h("p", { class: "muted small" }, `River: ${Math.round(d.river.value).toLocaleString()} ${d.river.unit}`) : null)));
   });
+  cards.push(airCard(o.air));
   cards.push(card("Daylight", null, section(o.daylight, (d) => h("table", {},
     ["civil_dawn", "sunrise", "sunset", "civil_dusk"].map((k) => h("tr", {}, h("td", {}, label(k)), h("td", {}, d[k] || "—")))))));
   if (o.tides) cards.push(card("Tides", null, section(o.tides, (d) => h("div", {}, h("p", { class: "muted small" }, d.station),
@@ -368,8 +396,19 @@ function viewMovies() {
     h("select", { onchange: (e) => { if (e.target.value) act("mark_watched", { tmdb_id: r.tmdb_id, rating: Number(e.target.value) }, `Marked ${r.title} watched`); } },
       h("option", { value: "" }, "Watched…"), [5, 4, 3, 2, 1].map((n) => h("option", { value: String(n) }, "★".repeat(n))), h("option", { value: "0" }, "No rating")),
     h("button", { class: "ghost", onclick: () => act("remove_from_watchlist", { tmdb_id: r.tmdb_id }, `Removed ${r.title}`) }, "Remove"));
-  return h("div", {}, search, h("div", { class: "grid" },
-    card("To watch", h("span", { class: "muted small" }, `${data.days_until_halloween} days to Halloween`),
+  const acct = m.account;
+  const accountCards = !acct ? [] : acct.error ? [card("Your TMDB account", null, h("p", { class: "error" }, acct.error))] : [
+    card("Your TMDB watchlist", h("span", { class: "muted small" }, `${acct.data.watchlist.length} films`),
+      acct.data.watchlist.length ? acct.data.watchlist.map((r) => h("div", { class: "row" }, h("div", { class: "grow" },
+        h("div", { class: "title" }, `${r.title}${r.year ? ` (${r.year})` : ""}`), movieWhere(r.where)))) : empty("Your TMDB watchlist is empty.")),
+    card("Your TMDB ratings", h("span", { class: "muted small" }, `${acct.data.rated.length} rated`),
+      acct.data.rated.length ? acct.data.rated.map((r) => h("div", { class: "row" }, h("div", { class: "grow" },
+        h("div", { class: "title" }, `${r.title}${r.year ? ` (${r.year})` : ""}`),
+        r.rated_at ? h("div", { class: "muted small" }, `Rated ${when(r.rated_at, { hour: undefined, minute: undefined, year: "numeric" })}`) : null),
+        h("span", { class: "badge ok" }, r.your_rating != null ? `${r.your_rating}/10` : "—"))) : empty("No ratings yet.")),
+  ];
+  return h("div", {}, search, h("div", { class: "grid" }, ...accountCards,
+    card(acct ? "Homestead list" : "To watch", h("span", { class: "muted small" }, `${data.days_until_halloween} days to Halloween`),
       data.to_watch.length ? data.to_watch.map(watchRow) : empty("Your watchlist is empty. Search or ask for suggestions.")),
     card("Watched", null, (data.watched || []).length ? data.watched.map((r) => h("div", { class: "row" },
       h("div", { class: "grow" }, h("div", { class: "title" }, `${r.title}${r.year ? ` (${r.year})` : ""}`),

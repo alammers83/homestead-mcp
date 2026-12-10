@@ -175,6 +175,22 @@ def fake_jwt(claims: dict) -> str:
     return f"{b64({'alg': 'RS256'})}.{b64(claims)}.sig"
 
 
+def tmdb_account_route(path: str, params: dict[str, Any] | None) -> Any:
+    assert path.startswith("/account/acct123/movie/"), path
+    page = int((params or {}).get("page", 1))
+    if path.endswith("/watchlist"):
+        # two pages, to prove paging works
+        movie = TMDB_MOVIES[377] if page == 1 else TMDB_MOVIES[1091]
+        return {"page": page, "results": [movie], "total_pages": 2}
+    if path.endswith("/rated"):
+        rated = {
+            **TMDB_MOVIES[948],
+            "account_rating": {"value": 9, "created_at": "2025-10-31T22:00:00.000Z"},
+        }
+        return {"page": 1, "results": [rated], "total_pages": 1}
+    raise AssertionError(f"unexpected TMDB account path {path}")
+
+
 class FakeHttp:
     def __init__(
         self,
@@ -202,6 +218,9 @@ class FakeHttp:
     ) -> Any:
         self.gets.append(url)
         self.headers.append(headers or {})
+        if "api.themoviedb.org/4/" in url:
+            assert headers["Authorization"] == "Bearer user-token", "account calls use your token"
+            return tmdb_account_route(url.split("/4", 1)[1], params)
         if "api.themoviedb.org" in url:
             assert headers and headers["Authorization"].startswith("Bearer ")
             return tmdb_route(url.split("/3", 1)[1], params)

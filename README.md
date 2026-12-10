@@ -79,6 +79,7 @@ Optional, each with a free key (the feature is skipped without one):
 - Google Maps Platform for air quality and pollen: `HOMESTEAD_GOOGLE_MAPS_API_KEY`, a key with the Air Quality and Pollen APIs enabled. Air quality is the US EPA AQI: the current reading plus the worst hour forecast for the day, up to 96 hours out. Google keys travel in a header, never in a URL.
 - EPA AirNow for air quality, used only when there's no Maps key: `HOMESTEAD_AIRNOW_API_KEY`
 - an older pollen-only Google key, used only when there's no Maps key: `HOMESTEAD_POLLEN_API_KEY`
+- your own TMDB account, read-only: `HOMESTEAD_TMDB_ACCOUNT`, JSON `{"account_id", "access_token"}` from TMDB's one-time approval. Adds your TMDB watchlist and ratings to the Movies tab (`tmdb_lists`) and keeps them out of picks.
 - TMDB for movies: `HOMESTEAD_TMDB_TOKEN`, the API Read Access Token. *This product uses the TMDB API but is not endorsed or certified by TMDB.* Streaming availability comes from JustWatch via TMDB.
 
 The pavement temperature is a rule-of-thumb estimate: air temperature plus up to 60°F, scaled by sun height and cloud cover. Trails come from your config, because there's no good free trails API.
@@ -100,7 +101,7 @@ The pavement temperature is a rule-of-thumb estimate: air temperature plus up to
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
-pytest                                  # 151 tests, no network needed
+pytest                                  # 163 tests, no network needed
 
 cp config/household.example.yaml config/household.yaml   # git-ignored; make it yours
 export HOMESTEAD_USER_AGENT="homestead-mcp (github.com/alammers83/homestead-mcp)"  # NOAA asks clients to identify themselves

@@ -118,6 +118,7 @@ def parse_gauge(payload: dict[str, Any]) -> GaugeReading | None:
 
 
 FORECAST_TTL_S = 10 * 60  # NWS updates hourly forecasts about once an hour
+AIR_TTL_S = 10 * 60  # one Google/AirNow lookup per day per 10 minutes, not one per activity
 
 
 class OutdoorData:
@@ -305,6 +306,7 @@ class OutdoorTools:
         self.cfg = cfg
         self.data = data
         self.now = now  # callable returning an aware datetime
+        self._air_cache: dict[str, tuple[float, Any]] = {}
         self.air = air
         self.tide_data = tide_data
 
@@ -330,7 +332,21 @@ class OutdoorTools:
         ]
 
     def _air(self, day: date) -> tuple[list[tuple[str, str]], dict[str, Any]]:
-        """Findings plus a report; missing keys skip quietly, outages degrade to CAUTION."""
+        """Findings plus a report; missing keys skip quietly, outages degrade to CAUTION.
+
+        Cached per day for a few minutes: checking four activities is one lookup, not four.
+        Failures aren't cached, so the next check tries again.
+        """
+        key = day.isoformat()
+        hit = self._air_cache.get(key)
+        if hit and time.monotonic() - hit[0] < AIR_TTL_S:
+            return hit[1]
+        result = self._air_uncached(day)
+        if not any(str(v).startswith("unavailable") for v in result[1].values()):
+            self._air_cache[key] = (time.monotonic(), result)
+        return result
+
+    def _air_uncached(self, day: date) -> tuple[list[tuple[str, str]], dict[str, Any]]:
         home, today = self.cfg.home, self._today()
         report: dict[str, Any] = {"aqi": "not configured", "pollen": "not configured"}
         aqi = pollen = None
