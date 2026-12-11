@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alammers83/homestead-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/alammers83/homestead-mcp/actions/workflows/ci.yml)
 
-A personal household-ops [MCP](https://modelcontextprotocol.io) server that lets an AI assistant help run a home: deciding whether conditions are right for a kayak trip or a dog walk (weather, river, tides, air quality, daylight, and how hot the pavement is for paws), tracking pet care, vaccines, weight and supplies, handing off to the pet sitter, planning the garden, and keeping a horror watchlist for October.
+A personal household-ops [MCP](https://modelcontextprotocol.io) server that lets an AI assistant help run a home: deciding whether conditions are right for a kayak trip or a dog walk (weather, river, tides, air quality, daylight, and how hot the pavement is for paws), keeping up with the house (air filters, yearly HVAC and boiler service, the chimney, chores, the lawn), planning the garden, and keeping a horror watchlist for October.
 
 The interesting part isn't the features. It's the **guardrails**: every tool runs at an explicit permission tier, anything that reaches outside the system waits for a human, every call is audited, and the whole thing is managed like production infrastructure (config-as-code, policy that CI enforces, Terraform, keyless deploys).
 
@@ -10,8 +10,10 @@ The interesting part isn't the features. It's the **guardrails**: every tool run
 You:    Can I kayak tomorrow morning around 9?
 Claude: CAUTION. Weather is fine (64°F, wind 6 mph, 10% rain), but the Potomac
         at Little Falls is elevated at 18,400 ft³/s (your caution line is 15,000).
-You:    OK, skip it. Ask the sitter if she can do Saturday instead.
-Claude: I've queued that message (request 3f9a1c2e). Nothing is sent until you
+You:    OK, skip it. What's due around the house?
+Claude: The air filter is 18 days overdue, and the boiler service is due this month.
+You:    Ask the heating company if they can come next week.
+Claude: I've queued that request (3f9a1c2e). Nothing is sent until you
         run `homestead approve 3f9a1c2e`.
 ```
 
@@ -21,13 +23,13 @@ Agentic tools are only as trustworthy as the boundaries around them. Homestead t
 
 | Tier | What it means | Tools |
 |---|---|---|
-| **READ** | No side effects. Runs freely. | Outdoor: `list_activities`, `check_conditions`, `river_level`, `air_quality`, `tides`, `daylight`, `suggest_trails`<br>Pets: `list_pets`, `care_status`, `vet_status`, `weight_history`, `supplies_status`, `homecoming_plan`, `sitter_packet`, `reminders`<br>Garden: `planting_calendar`, `water_today`<br>Movies: `search_movies`, `horror_picks`, `watchlist`<br>System: `list_pending_approvals`, `recent_activity` |
-| **WRITE** | Local, reversible changes. Runs autonomously, always audited. | `log_care`, `set_care_date`, `record_vaccine`, `log_vet_visit`, `log_weight`, `record_stock`, `check_off_homecoming`, `log_watering`, `add_to_watchlist`, `mark_watched`, `remove_from_watchlist` |
-| **APPROVAL** | Reaches outside the system. Queued; a human must approve. | `notify_sitter`, `send_sitter_packet`, `request_reorder` |
+| **READ** | No side effects. Runs freely. | Outdoor: `list_activities`, `check_conditions`, `river_level`, `air_quality`, `tides`, `daylight`, `suggest_trails`<br>House: `house_tasks`, `task_history`, `reminders`<br>Garden: `planting_calendar`, `water_today`<br>Movies: `search_movies`, `horror_picks`, `watchlist`<br>System: `list_pending_approvals`, `recent_activity` |
+| **WRITE** | Local, reversible changes. Runs autonomously, always audited. | `complete_task`, `set_task_date`, `log_watering`, `add_to_watchlist`, `mark_watched`, `remove_from_watchlist` |
+| **APPROVAL** | Reaches outside the system. Queued; a human must approve. | `request_service` |
 
 Rules the code enforces, each with tests:
 
-- **Tiers are declared in code; config can only tighten them.** `policy: {log_care: approval}` works. `policy: {notify_sitter: read}` fails at startup and in CI. A config PR can't quietly grant more autonomy.
+- **Tiers are declared in code; config can only tighten them.** `policy: {complete_task: approval}` works. `policy: {request_service: read}` fails at startup and in CI. A config PR can't quietly grant more autonomy.
 - **The agent has no approval path.** There is no `approve` tool. Approval happens only through the `homestead` CLI, run by a person. A test fails if anyone adds one.
 - **Requests expire** after 24 hours and can't be approved twice.
 - **Every tool call is audited** (agent and human actions alike) to an append-only JSONL log, with credential-looking fields redacted.
@@ -47,7 +49,7 @@ flowchart LR
   subgraph Homestead MCP server
     R[ToolRegistry<br/>tier check + audit]
     O[Outdoor module]
-    P[Pet modules<br/>care, vet, supplies,<br/>homecoming, sitter]
+    P[House module<br/>recurring upkeep,<br/>service requests]
     G[Garden module]
     M[Movies module]
     Q[(Approval queue)]
@@ -89,7 +91,7 @@ The pavement temperature is a rule-of-thumb estimate: air temperature plus up to
   - **IAM-gated** (default): no public invoker; you connect through `gcloud run services proxy`.
   - **OAuth** (optional, for Claude's web, desktop and phone apps): the server runs its own OAuth authorization server, with sign-in delegated to Google and an email allowlist. See [Connecting Claude's apps](#connecting-claudes-apps-oauth).
 - Household config stored in **Secret Manager** and mounted as a file; it never touches git or the image
-- State (audit log, approvals, care log) on a **versioned, private GCS bucket** mounted into the container
+- State (audit log, approvals, house log) on a **versioned, private GCS bucket** mounted into the container
 - Dedicated runtime service account with only bucket and secret access
 - GitHub Actions deploys through **Workload Identity Federation**, restricted to this repo's `main` branch. No service-account keys exist.
 - Artifact Registry with image cleanup policies
@@ -183,8 +185,8 @@ open http://localhost:8080/app
 
 | Tab | What's there |
 |---|---|
-| **Today** | Requests waiting for your approval (Approve / Deny), care and vaccines due, low supplies, go/no-go for every activity, and whether to water |
-| **Pets** | Each pet's care tasks (Done, or set the date it was last done), weight history, vaccines and vet visits, supplies with counts, and the homecoming checklist and plan |
+| **Today** | Requests waiting for your approval (Approve / Deny), house tasks due in the next two weeks, go/no-go for every activity, and whether to water |
+| **House** | Every recurring task by area (HVAC, heating, cleaning, lawn…): mark it done, or set the date it was last done; overdue and due-soon counts at the top |
 | **Outdoors** | Verdicts, reasons and hour-by-hour detail for any window, plus daylight, tides and trail suggestions |
 | **Garden** | Water today?, logging watering, and the planting calendar |
 | **Movies** | Watchlist with where to stream, search, horror picks, and ratings |
@@ -226,7 +228,7 @@ Claude's custom connectors (claude.ai, the desktop app, and the iPhone and Andro
 
 To turn it off, clear `public_url` and apply. The public invoker goes away, and the service is IAM-only again.
 
-Approvals still happen only at the CLI, so from your phone you can queue a sitter message or a reorder, but not approve it.
+Approvals still happen only at the CLI, so from your phone you can queue a service request, but not approve it.
 
 To approve requests made against the cloud deployment, mount the state bucket locally (for example with `gcsfuse`) and point `HOMESTEAD_STATE_DIR` at it.
 
@@ -240,7 +242,7 @@ This repo is public, so everything in it is **fictional sample data**. Real deta
 - [x] Garden module: planting calendar and "water today?" from recent rainfall
 - [x] Horror watchlist module (TMDB) for October
 - [x] Air quality, pollen, tides, daylight, paw-safe pavement, and trail suggestions
-- [x] Vet records, weight, supplies, new-dog homecoming plan, sitter handoff packet
+- [x] House upkeep: recurring tasks with seasons, a done log, and approval-gated service requests (replaced the pet modules)
 - [x] OAuth in front of the HTTP transport for clients that can't use the gcloud proxy
 - [ ] Eval suite: scripted conversations checking that the model picks the right tool and relays the request ID for approval-tier tools
 
@@ -264,11 +266,7 @@ src/homestead/
     airquality.py  EPA AirNow + Google Pollen
     tides.py       NOAA CO-OPS tides and currents
     trails.py      shade- and dog-aware trail ranking
-    pack.py        care schedule, care log, sitter messages
-    vet.py         vaccines and due dates, vet visits, weight trends
-    supplies.py    food and med inventory; approval-gated reorders
-    homecoming.py  new-dog gear checklist and introduction plan
-    sitter.py      sitter handoff packet and household reminders
+    house.py       recurring house tasks, seasons, done log; approval-gated service requests
     garden.py      planting calendar and "water today?" (Open-Meteo)
     movies.py      TMDB horror picks and watchlist
 tests/             guardrail, decision-logic, and end-to-end MCP tests

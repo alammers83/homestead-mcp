@@ -17,11 +17,12 @@ EXPECTED_TIERS = {
     "list_activities": Tier.READ,
     "check_conditions": Tier.READ,
     "river_level": Tier.READ,
-    "list_pets": Tier.READ,
-    "care_status": Tier.READ,
-    "log_care": Tier.WRITE,
-    "set_care_date": Tier.WRITE,
-    "notify_sitter": Tier.APPROVAL,
+    "house_tasks": Tier.READ,
+    "task_history": Tier.READ,
+    "reminders": Tier.READ,
+    "complete_task": Tier.WRITE,
+    "set_task_date": Tier.WRITE,
+    "request_service": Tier.APPROVAL,
     "list_pending_approvals": Tier.READ,
     "recent_activity": Tier.READ,
     # outdoor extensions
@@ -29,20 +30,6 @@ EXPECTED_TIERS = {
     "tides": Tier.READ,
     "daylight": Tier.READ,
     "suggest_trails": Tier.READ,
-    # pets: vet, weight, supplies, homecoming, sitter packet
-    "vet_status": Tier.READ,
-    "weight_history": Tier.READ,
-    "record_vaccine": Tier.WRITE,
-    "log_vet_visit": Tier.WRITE,
-    "log_weight": Tier.WRITE,
-    "supplies_status": Tier.READ,
-    "record_stock": Tier.WRITE,
-    "request_reorder": Tier.APPROVAL,
-    "homecoming_plan": Tier.READ,
-    "check_off_homecoming": Tier.WRITE,
-    "sitter_packet": Tier.READ,
-    "reminders": Tier.READ,
-    "send_sitter_packet": Tier.APPROVAL,
     # garden
     "planting_calendar": Tier.READ,
     "water_today": Tier.READ,
@@ -64,7 +51,7 @@ class TierRules(unittest.TestCase):
 
     def test_override_cannot_loosen(self):
         with self.assertRaises(PolicyError):
-            effective_tier("notify_sitter", Tier.APPROVAL, Tier.READ)
+            effective_tier("request_service", Tier.APPROVAL, Tier.READ)
 
     def test_unknown_tier_name_rejected(self):
         with self.assertRaises(PolicyError):
@@ -95,7 +82,9 @@ class ToolInventory(unittest.TestCase):
 class ApprovalFlow(unittest.TestCase):
     def test_approval_tool_queues_and_does_not_act(self):
         app, state, *_ = make_app()
-        out = call(app, "notify_sitter", {"message": "Can you do Saturday?"})
+        out = call(
+            app, "request_service", {"task": "boiler_service", "message": "Can you do Saturday?"}
+        )
         self.assertEqual(out["status"], "pending_approval")
         self.assertFalse((state / "outbox.jsonl").exists(), "message sent without approval")
         pending = call(app, "list_pending_approvals")["pending"]
@@ -103,7 +92,9 @@ class ApprovalFlow(unittest.TestCase):
 
     def test_human_approval_executes_once(self):
         app, state, *_ = make_app()
-        rid = call(app, "notify_sitter", {"message": "Can you do Saturday?"})["request_id"]
+        rid = call(
+            app, "request_service", {"task": "boiler_service", "message": "Can you do Saturday?"}
+        )["request_id"]
         req = app.approvals.approve_and_execute(rid, app.registry.execute_approved)
         self.assertEqual(req.status, "executed")
         sent = [json.loads(x) for x in (state / "outbox.jsonl").read_text().splitlines()]
@@ -113,7 +104,9 @@ class ApprovalFlow(unittest.TestCase):
 
     def test_denied_request_never_runs(self):
         app, state, *_ = make_app()
-        rid = call(app, "notify_sitter", {"message": "hi"})["request_id"]
+        rid = call(app, "request_service", {"task": "boiler_service", "message": "hi"})[
+            "request_id"
+        ]
         app.approvals.deny(rid, "not needed")
         with self.assertRaises(ApprovalError):
             app.approvals.approve_and_execute(rid, app.registry.execute_approved)
@@ -122,7 +115,9 @@ class ApprovalFlow(unittest.TestCase):
     def test_expired_request_cannot_be_approved(self):
         clock = Clock()
         app, *_ = make_app(clock=clock)
-        rid = call(app, "notify_sitter", {"message": "hi"})["request_id"]
+        rid = call(app, "request_service", {"task": "boiler_service", "message": "hi"})[
+            "request_id"
+        ]
         clock.advance(hours=25)
         with self.assertRaises(ApprovalError):
             app.approvals.approve_and_execute(rid, app.registry.execute_approved)
@@ -134,15 +129,15 @@ class ApprovalFlow(unittest.TestCase):
             app.approvals.get("../../etc/passwd")
 
     def test_config_can_tighten_write_tool_to_approval(self):
-        cfg = load_config_with_policy({"log_care": "approval"})
+        cfg = load_config_with_policy({"complete_task": "approval"})
         app, state, *_ = make_app(cfg=cfg)
-        out = call(app, "log_care", {"pet": "Ripley", "task": "nails"})
+        out = call(app, "complete_task", {"task": "vacuum"})
         self.assertEqual(out["status"], "pending_approval")
-        self.assertFalse((state / "care_log.jsonl").exists())
+        self.assertFalse((state / "house_log.jsonl").exists())
 
     def test_config_cannot_loosen(self):
         with self.assertRaises(PolicyError):
-            make_app(cfg=load_config_with_policy({"notify_sitter": "read"}))
+            make_app(cfg=load_config_with_policy({"request_service": "read"}))
 
     def test_policy_for_unknown_tool_rejected(self):
         with self.assertRaises(PolicyError):
@@ -152,24 +147,26 @@ class ApprovalFlow(unittest.TestCase):
 class Auditing(unittest.TestCase):
     def test_every_call_is_audited(self):
         app, *_ = make_app()
-        call(app, "list_pets")
-        call(app, "log_care", {"pet": "Ripley", "task": "nails"})
-        call(app, "notify_sitter", {"message": "hi"})
+        call(app, "house_tasks")
+        call(app, "complete_task", {"task": "vacuum"})
+        call(app, "request_service", {"task": "boiler_service", "message": "hi"})
         entries = app.audit.tail(10)
-        self.assertEqual([e["tool"] for e in entries], ["list_pets", "log_care", "notify_sitter"])
+        self.assertEqual(
+            [e["tool"] for e in entries], ["house_tasks", "complete_task", "request_service"]
+        )
         self.assertEqual([e["outcome"] for e in entries], ["ok", "ok", "queued"])
 
     def test_errors_are_audited_and_reach_the_model(self):
         app, *_ = make_app()
         with self.assertRaises(ToolError) as ctx:
-            call(app, "log_care", {"pet": "Ghost", "task": "nails"})
-        self.assertIn("Unknown pet", str(ctx.exception))
+            call(app, "complete_task", {"task": "ghost"})
+        self.assertIn("Unknown task", str(ctx.exception))
         self.assertEqual(app.audit.tail(1)[0]["outcome"], "error")
 
     def test_secrets_are_redacted(self):
-        out = redact({"api_key": "abc", "nested": {"Authorization": "Bearer x"}, "pet": "Ripley"})
+        out = redact({"api_key": "abc", "nested": {"Authorization": "Bearer x"}, "task": "vacuum"})
         self.assertEqual(
-            out, {"api_key": REDACTED, "nested": {"Authorization": REDACTED}, "pet": "Ripley"}
+            out, {"api_key": REDACTED, "nested": {"Authorization": REDACTED}, "task": "vacuum"}
         )
 
 
