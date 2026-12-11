@@ -24,18 +24,15 @@ from homestead.config import HouseholdConfig
 from homestead.http import HttpClient, UpstreamError, UrllibClient
 from homestead.modules.airquality import AirData
 from homestead.modules.garden import GardenTools
-from homestead.modules.homecoming import HomecomingTools
+from homestead.modules.house import HouseTools
 from homestead.modules.movies import MovieTools
 from homestead.modules.outdoor import OutdoorData, OutdoorTools
-from homestead.modules.pack import PackTools
-from homestead.modules.sitter import SitterTools
-from homestead.modules.supplies import SuppliesTools
 from homestead.modules.tides import TideData
-from homestead.modules.vet import VetTools
 from homestead.policy import PolicyError, Tier, effective_tier
 
 INSTRUCTIONS = """\
-Homestead manages one household: outdoor plans, pets, the garden, and a horror watchlist.
+Homestead manages one household: house upkeep, outdoor plans, the garden, and a horror
+watchlist.
 Tools run at one of three permission tiers:
 - READ tools have no side effects.
 - WRITE tools change local records and are audited.
@@ -240,33 +237,13 @@ def build_app(
     registry.add(outdoor.daylight, Tier.READ)
     registry.add(outdoor.suggest_trails, Tier.READ)
 
-    pack = PackTools(cfg, state_dir, http, now)
-    registry.add(pack.list_pets, Tier.READ)
-    registry.add(pack.care_status, Tier.READ)
-    registry.add(pack.log_care, Tier.WRITE)
-    registry.add(pack.set_care_date, Tier.WRITE)
-    registry.add(pack.notify_sitter, Tier.APPROVAL)
-
-    vet = VetTools(cfg, state_dir, now)
-    registry.add(vet.vet_status, Tier.READ)
-    registry.add(vet.weight_history, Tier.READ)
-    registry.add(vet.record_vaccine, Tier.WRITE)
-    registry.add(vet.log_vet_visit, Tier.WRITE)
-    registry.add(vet.log_weight, Tier.WRITE)
-
-    supplies = SuppliesTools(cfg, state_dir, now)
-    registry.add(supplies.supplies_status, Tier.READ)
-    registry.add(supplies.record_stock, Tier.WRITE)
-    registry.add(supplies.request_reorder, Tier.APPROVAL)
-
-    homecoming = HomecomingTools(cfg, state_dir, now)
-    registry.add(homecoming.homecoming_plan, Tier.READ)
-    registry.add(homecoming.check_off_homecoming, Tier.WRITE)
-
-    sitter = SitterTools(cfg, pack, vet, supplies, homecoming, now)
-    registry.add(sitter.sitter_packet, Tier.READ)
-    registry.add(sitter.reminders, Tier.READ)
-    registry.add(sitter.send_sitter_packet, Tier.APPROVAL)
+    house = HouseTools(cfg, state_dir, now)
+    registry.add(house.house_tasks, Tier.READ)
+    registry.add(house.task_history, Tier.READ)
+    registry.add(house.reminders, Tier.READ)
+    registry.add(house.complete_task, Tier.WRITE)
+    registry.add(house.set_task_date, Tier.WRITE)
+    registry.add(house.request_service, Tier.APPROVAL)
 
     garden = GardenTools(cfg, state_dir, http, now)
     registry.add(garden.planting_calendar, Tier.READ)

@@ -89,74 +89,64 @@ trails:
     shade: low
     surface: gravel
 
-pets:
-  ripley:
-    name: Ripley
-    species: dog
-    target_weight_lb: [55, 62]
-    feeding: 2 cups AM, 2 cups PM
-    notes: pulls toward squirrels
-    care:
-      - { task: heartworm, label: Heartworm chew, every_days: 30 }
-      - { task: flea_tick, label: Flea & tick, every_days: 30 }
-      - { task: nails, label: Nail trim, every_days: 21 }
-  gamera:
-    name: Gamera
-    species: dog
-    feeding: 1.5 cups AM, 1.5 cups PM
-    care:
-      - { task: heartworm, label: Heartworm chew, every_days: 30 }
-  vincent:
-    name: Vincent
-    species: cat
-    feeding: 1/3 can wet food twice a day
-    care:
-      - { task: flea, label: Topical flea treatment, every_days: 30 }
-      - { task: litter_change, label: Full litter change, every_days: 14 }
-  mothra:
-    name: Mothra
-    species: cat
-    care:
-      - { task: flea, label: Topical flea treatment, every_days: 30 }
-      - { task: brush, label: Brushing, every_days: 3 }
-
-sitter:
-  name: Sample Sitter
-  channel: outbox   # "webhook" posts to the URL in HOMESTEAD_SITTER_WEBHOOK (a secret)
-  house_notes: Leashes by the back door. Cats are fed in the laundry room.
-
-vet:
-  name: Example Animal Hospital
-  phone: 555-0100
-  emergency: Example 24h Emergency Vet, 555-0199
-
-# Inventory: estimated from your last count and daily use.
-supplies:
-  dog_food:
-    label: Dog food
-    unit: cups
-    daily_use: 7             # Ripley 4 + Gamera 3
-    low_days: 7
-    pets: [ripley, gamera]
-    reorder_note: 30 lb bag, local pet store
-  cat_food:
-    label: Wet cat food
-    unit: cans
-    daily_use: 1.3
-    pets: [vincent, mothra]
-  heartworm:
-    label: Heartworm chews
-    unit: chews
-    daily_use: 0.067         # one per dog per month
-    low_days: 30
-    pets: [ripley, gamera]
-
-# A new dog coming home: gear checklist and a dated introduction plan.
-homecoming:
-  pet: gamera
-  arrival: 2026-10-24        # leave blank if you don't know yet
-  resident_dogs: [ripley]
-  resident_cats: [vincent, mothra]
+# House upkeep: recurring tasks. Each repeats every_days or every_months (not both);
+# `months` limits a task to its season (month numbers), so mowing isn't "overdue" in winter.
+# `pro: true` marks contractor work; `contact` is who request_service writes to.
+house:
+  due_soon_days: 7           # "due soon" this many days ahead
+  tasks:
+    hvac_filter:
+      label: Change HVAC air filter
+      area: HVAC
+      every_days: 90
+      notes: 16x25x1, MERV 11
+    hvac_service:
+      label: HVAC tune-up
+      area: HVAC
+      every_months: 12
+      months: [3, 4, 5]
+      pro: true
+      contact: Example Heating & Air, 555-0100
+    boiler_service:
+      label: Boiler service
+      area: Heating
+      every_months: 12
+      months: [8, 9, 10]
+      pro: true
+      contact: Example Heating & Air, 555-0100
+    chimney:
+      label: Chimney sweep & inspection
+      area: Heating
+      every_months: 12
+      months: [8, 9, 10]
+      pro: true
+      contact: Example Chimney Co., 555-0150
+    vacuum:
+      label: Vacuum
+      area: Cleaning
+      every_days: 7
+    bathrooms:
+      label: Clean bathrooms
+      area: Cleaning
+      every_days: 7
+    mow:
+      label: Mow the lawn
+      area: Lawn
+      every_days: 7
+      months: [4, 5, 6, 7, 8, 9, 10]
+    aerate:
+      label: Aerate & overseed
+      area: Lawn
+      every_months: 12
+      months: [9, 10]
+    gutters:
+      label: Clean gutters
+      area: Exterior
+      every_months: 6
+    smoke_alarms:
+      label: Test smoke & CO alarms
+      area: Safety
+      every_months: 1
 
 garden:
   last_frost: "04-15"        # average last spring frost, MM-DD
@@ -174,4 +164,4 @@ movies:
 # Policy overrides may only TIGHTEN a tool's tier (read < write < approval).
 # Loosening fails at startup and in CI.
 policy:
-  # log_care: approval
+  # complete_task: approval

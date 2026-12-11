@@ -61,12 +61,11 @@ class Dashboard(unittest.TestCase):
 
     def test_summary(self):
         s = self.client.get("/api/summary").json()
-        self.assertEqual(
-            {p["name"] for p in s["config"]["pets"]}, {"Ripley", "Gamera", "Vincent", "Mothra"}
-        )
-        self.assertTrue(s["care"]["data"]["items"])
-        self.assertEqual(s["supplies"]["data"]["items"][0]["status"], "never counted")
-        self.assertEqual(s["homecoming"]["data"]["pet"], "Gamera")
+        self.assertTrue(s["config"]["has_house"])
+        self.assertIn("HVAC", s["config"]["areas"])
+        self.assertEqual(len(s["house"]["data"]["tasks"]), 10)
+        self.assertTrue(s["reminders"]["data"]["items"])
+        self.assertNotIn("pets", s["config"])
         self.assertEqual(s["approvals"], [])
         self.assertFalse(s["config"]["has_movies"])
 
@@ -120,56 +119,43 @@ class Dashboard(unittest.TestCase):
 
     # ---------------------------------------------------------------- writes
 
-    def test_logging_care_from_the_app_is_audited_as_you(self):
-        r = self.post(
-            "/api/action", {"tool": "log_care", "params": {"pet": "ripley", "task": "nails"}}
-        )
+    def house_row(self, task):
+        s = self.client.get("/api/summary").json()
+        return next(t for t in s["house"]["data"]["tasks"] if t["task"] == task)
+
+    def test_completing_a_task_from_the_app_is_audited_as_you(self):
+        r = self.post("/api/action", {"tool": "complete_task", "params": {"task": "vacuum"}})
         self.assertEqual(r.status_code, 200, r.text)
         last = self.app.audit.tail(1)[0]
         self.assertEqual(
-            (last["tool"], last["actor"], last["outcome"]), ("log_care", "human-ui", "ok")
+            (last["tool"], last["actor"], last["outcome"]), ("complete_task", "human-ui", "ok")
         )
-        s = self.client.get("/api/summary").json()
-        nails = [
-            i for i in s["care"]["data"]["items"] if i["pet"] == "Ripley" and i["task"] == "nails"
-        ]
-        self.assertEqual(nails[0]["status"], "ok")
+        row = self.house_row("vacuum")
+        self.assertEqual((row["status"], row["next_due"]), ("ok", "2026-10-24"))
 
-    def test_setting_a_care_date_from_the_app(self):
-        self.post(
-            "/api/action", {"tool": "log_care", "params": {"pet": "ripley", "task": "heartworm"}}
-        )
+    def test_setting_a_task_date_from_the_app(self):
+        self.post("/api/action", {"tool": "complete_task", "params": {"task": "hvac_filter"}})
         r = self.post(
             "/api/action",
-            {
-                "tool": "set_care_date",
-                "params": {"pet": "ripley", "task": "heartworm", "done_on": "2026-09-23"},
-            },
+            {"tool": "set_task_date", "params": {"task": "hvac_filter", "done_on": "2026-07-01"}},
         )
         self.assertEqual(r.status_code, 200, r.text)
-        s = self.client.get("/api/summary").json()
-        hw = [
-            i
-            for i in s["care"]["data"]["items"]
-            if i["pet"] == "Ripley" and i["task"] == "heartworm"
-        ]
-        self.assertEqual(hw[0]["next_due"], "2026-10-23")
+        row = self.house_row("hvac_filter")
+        self.assertEqual((row["last_done"], row["next_due"]), ("2026-07-01", "2026-09-29"))
+        self.assertEqual(row["status"], "overdue")
         self.assertEqual(self.app.audit.tail(1)[0]["actor"], "human-ui")
 
     def test_bad_input_comes_back_as_a_message(self):
-        r = self.post(
-            "/api/action", {"tool": "log_care", "params": {"pet": "ghost", "task": "nails"}}
-        )
+        r = self.post("/api/action", {"tool": "complete_task", "params": {"task": "ghost"}})
         self.assertEqual(r.status_code, 400)
-        self.assertIn("Unknown pet", r.json()["error"])
+        self.assertIn("Unknown task", r.json()["error"])
         self.assertEqual(self.app.audit.tail(1)[0]["outcome"], "error")
 
     def test_only_listed_write_tools_run(self):
         for tool in (
-            "notify_sitter",
-            "send_sitter_packet",
-            "request_reorder",
-            "care_status",
+            "request_service",
+            "house_tasks",
+            "reminders",
             "nope",
         ):
             r = self.post("/api/action", {"tool": tool, "params": {}})
@@ -179,7 +165,11 @@ class Dashboard(unittest.TestCase):
     # ---------------------------------------------------------------- approvals
 
     def test_approve_from_the_app(self):
-        rid = call(self.app, "notify_sitter", {"message": "Can you do Saturday?"})["request_id"]
+        rid = call(
+            self.app,
+            "request_service",
+            {"task": "boiler_service", "message": "Can you do Saturday?"},
+        )["request_id"]
         s = self.client.get("/api/summary").json()
         self.assertEqual([a["id"] for a in s["approvals"]], [rid])
         r = self.post(f"/api/approvals/{rid}", {"decision": "approve"})
@@ -192,14 +182,18 @@ class Dashboard(unittest.TestCase):
         self.assertEqual(again.status_code, 409)
 
     def test_deny_from_the_app(self):
-        rid = call(self.app, "notify_sitter", {"message": "hi"})["request_id"]
+        rid = call(self.app, "request_service", {"task": "boiler_service", "message": "hi"})[
+            "request_id"
+        ]
         r = self.post(f"/api/approvals/{rid}", {"decision": "deny", "reason": "not needed"})
         self.assertEqual(r.json()["request"]["status"], "denied")
         self.assertFalse((self.state / "outbox.jsonl").exists())
         self.assertEqual(self.post(f"/api/approvals/{rid}", {"decision": "maybe"}).status_code, 400)
 
     def test_cli_and_app_share_one_approval_path(self):
-        rid = call(self.app, "notify_sitter", {"message": "hi"})["request_id"]
+        rid = call(self.app, "request_service", {"task": "boiler_service", "message": "hi"})[
+            "request_id"
+        ]
         req = self.app.decide(rid, approve=True, actor="human-cli")
         self.assertEqual(req.status, "executed")
         self.assertEqual(self.app.audit.tail(1)[0]["actor"], "human-cli")
@@ -207,16 +201,16 @@ class Dashboard(unittest.TestCase):
     # ---------------------------------------------------------------- browser guards
 
     def test_writes_need_the_header_and_json(self):
-        body = {"tool": "log_care", "params": {"pet": "ripley", "task": "nails"}}
+        body = {"tool": "complete_task", "params": {"task": "vacuum"}}
         no_header = self.post("/api/action", body, headers={"Content-Type": "application/json"})
         as_form = self.client.post(
-            "/api/action", data={"tool": "log_care"}, headers={"X-Homestead": "1"}
+            "/api/action", data={"tool": "complete_task"}, headers={"X-Homestead": "1"}
         )
         self.assertEqual((no_header.status_code, as_form.status_code), (403, 415))
-        self.assertFalse((self.state / "care_log.jsonl").exists())
+        self.assertFalse((self.state / "house_log.jsonl").exists())
 
     def test_other_sites_are_refused(self):
-        body = {"tool": "log_care", "params": {"pet": "ripley", "task": "nails"}}
+        body = {"tool": "complete_task", "params": {"task": "vacuum"}}
         for extra in (
             {"Origin": "https://evil.example"},
             {"Sec-Fetch-Site": "cross-site"},
@@ -227,7 +221,7 @@ class Dashboard(unittest.TestCase):
             self.assertEqual(r.status_code, 403, extra)
             g = self.client.get("/api/summary", headers=extra)
             self.assertEqual(g.status_code, 403, extra)
-        self.assertFalse((self.state / "care_log.jsonl").exists())
+        self.assertFalse((self.state / "house_log.jsonl").exists())
 
     def test_same_origin_and_cloud_run_host_are_fine(self):
         ok = {"Origin": LOCAL, "Sec-Fetch-Site": "same-origin"}

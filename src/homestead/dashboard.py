@@ -58,13 +58,8 @@ SECURITY_HEADERS = {
 # Dashboard buttons may run these WRITE tools. Anything else is refused, and App.run_as_human
 # refuses any tool not registered at WRITE, so policy can't widen this.
 UI_WRITES = {
-    "log_care",
-    "set_care_date",
-    "record_vaccine",
-    "log_vet_visit",
-    "log_weight",
-    "record_stock",
-    "check_off_homecoming",
+    "complete_task",
+    "set_task_date",
     "log_watering",
     "add_to_watchlist",
     "mark_watched",
@@ -127,15 +122,12 @@ def _config_view(cfg: HouseholdConfig) -> dict[str, Any]:
         "timezone": cfg.timezone,
         "location": cfg.home.name,
         "activities": [{"key": a.key, "label": a.label} for a in cfg.activities.values()],
-        "pets": [{"key": p.key, "name": p.name, "species": p.species} for p in cfg.pets.values()],
-        "supplies": [
-            {"key": s.key, "label": s.label, "unit": s.unit} for s in cfg.supplies.values()
-        ],
+        "areas": sorted({t.area for t in cfg.house.tasks.values()}) if cfg.house else [],
         "beds": list(cfg.garden.beds) if cfg.garden else [],
         "has_garden": cfg.garden is not None,
         "has_trails": bool(cfg.trails),
         "has_tides": cfg.tides is not None,
-        "has_homecoming": cfg.homecoming is not None,
+        "has_house": bool(cfg.house and cfg.house.tasks),
         "has_movies": bool(os.environ.get("HOMESTEAD_TMDB_TOKEN")),
         "has_tmdb_account": bool(os.environ.get("HOMESTEAD_TMDB_ACCOUNT")),
     }
@@ -184,13 +176,10 @@ def mount_dashboard(app: App, cfg: HouseholdConfig) -> None:
     # ------------------------------------------------------------------ reads
 
     def summary() -> dict[str, Any]:
-        pets = list(cfg.pets.values())
         out: dict[str, Any] = {
             "config": _config_view(cfg),
             "reminders": _safe(fns["reminders"], days_ahead=14),
-            "care": _safe(fns["care_status"]),
-            "vet": _safe(fns["vet_status"]),
-            "weights": {p.key: _safe(fns["weight_history"], pet=p.key) for p in pets},
+            "house": _safe(fns["house_tasks"]),
             "approvals": [
                 {
                     "id": r.id,
@@ -203,10 +192,6 @@ def mount_dashboard(app: App, cfg: HouseholdConfig) -> None:
             ],
             "activity": list(reversed(app.audit.tail(40))),
         }
-        if cfg.supplies:
-            out["supplies"] = _safe(fns["supplies_status"])
-        if cfg.homecoming:
-            out["homecoming"] = _safe(fns["homecoming_plan"])
         return out
 
     @route("/api/summary", ["GET"])

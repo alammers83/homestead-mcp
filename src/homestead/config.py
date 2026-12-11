@@ -52,31 +52,6 @@ class Activity:
 
 
 @dataclass(frozen=True)
-class CareTask:
-    key: str
-    label: str
-    every_days: int
-
-
-@dataclass(frozen=True)
-class Pet:
-    key: str
-    name: str
-    species: str
-    care: tuple[CareTask, ...]
-    target_weight_lb: tuple[float, float] | None = None
-    feeding: str = ""  # free text for the sitter packet, e.g. "2 cups AM, 2 cups PM"
-    notes: str = ""
-
-
-@dataclass(frozen=True)
-class Sitter:
-    name: str
-    channel: str = "outbox"  # outbox | webhook
-    house_notes: str = ""  # alarm, keys, where the leashes are; goes into the sitter packet
-
-
-@dataclass(frozen=True)
 class AirQuality:
     caution_aqi: int = 101  # "Unhealthy for Sensitive Groups"
     no_go_aqi: int = 151  # "Unhealthy"
@@ -103,29 +78,36 @@ class Trail:
 
 
 @dataclass(frozen=True)
-class Vet:
-    name: str
-    phone: str = ""
-    emergency: str = ""  # 24h emergency clinic, name and phone
-
-
-@dataclass(frozen=True)
-class Supply:
+class HouseTask:
     key: str
     label: str
-    unit: str
-    daily_use: float
-    low_days: float = 7
-    pets: tuple[str, ...] = ()
-    reorder_note: str = ""  # where you usually buy it
+    area: str
+    every_days: int | None = None  # exactly one of every_days / every_months
+    every_months: int | None = None
+    months: tuple[int, ...] = ()  # in-season months (1-12); empty = all year
+    pro: bool = False  # done by a contractor, e.g. the yearly HVAC service
+    contact: str = ""  # who to call, e.g. "Acme Heating, 555-0100"
+    notes: str = ""  # filter size, product, where things are
+
+    @property
+    def interval(self) -> str:
+        if self.every_months:
+            if self.every_months == 12:
+                return "Yearly"
+            if self.every_months == 1:
+                return "Monthly"
+            return f"Every {self.every_months} months"
+        if self.every_days == 7:
+            return "Weekly"
+        if self.every_days == 1:
+            return "Daily"
+        return f"Every {self.every_days} days"
 
 
 @dataclass(frozen=True)
-class Homecoming:
-    pet: str
-    arrival: date | None
-    resident_dogs: tuple[str, ...] = ()
-    resident_cats: tuple[str, ...] = ()
+class House:
+    tasks: dict[str, HouseTask]
+    due_soon_days: int = 7  # "due soon" this many days ahead
 
 
 @dataclass(frozen=True)
@@ -151,16 +133,12 @@ class HouseholdConfig:
     dog_heat_limit_f: float
     gauges: dict[str, Gauge]
     activities: dict[str, Activity]
-    pets: dict[str, Pet]
-    sitter: Sitter
     policy: dict[str, Tier] = field(default_factory=dict)
     paw_limit_f: float = 125
     air_quality: AirQuality = field(default_factory=AirQuality)
     tides: Tides | None = None
     trails: dict[str, Trail] = field(default_factory=dict)
-    vet: Vet | None = None
-    supplies: dict[str, Supply] = field(default_factory=dict)
-    homecoming: Homecoming | None = None
+    house: House | None = None
     garden: Garden | None = None
     movies: Movies = field(default_factory=Movies)
 
@@ -191,6 +169,41 @@ def _choice(value: Any, options: set[str], where: str) -> str:
     if value not in options:
         raise ConfigError(f"{where}: must be one of {sorted(options)} (got {value!r})")
     return value
+
+
+def _parse_house(h: Any) -> House:
+    if not isinstance(h, dict):
+        raise ConfigError("house: must be a mapping")
+    tasks: dict[str, HouseTask] = {}
+    for key, t in (h.get("tasks") or {}).items():
+        where = f"house.tasks.{key}"
+        if not isinstance(t, dict):
+            raise ConfigError(f"{where}: must be a mapping")
+        every_days, every_months = t.get("every_days"), t.get("every_months")
+        if (every_days is None) == (every_months is None):
+            raise ConfigError(f"{where}: set exactly one of every_days or every_months")
+        if every_days is not None and int(every_days) < 1:
+            raise ConfigError(f"{where}.every_days must be at least 1")
+        if every_months is not None and int(every_months) < 1:
+            raise ConfigError(f"{where}.every_months must be at least 1")
+        months = tuple(int(m) for m in (t.get("months") or []))
+        if any(not 1 <= m <= 12 for m in months):
+            raise ConfigError(f"{where}.months: use month numbers 1-12")
+        tasks[key] = HouseTask(
+            key=key,
+            label=str(_require(t, "label", where)),
+            area=str(t.get("area", "General")),
+            every_days=int(every_days) if every_days is not None else None,
+            every_months=int(every_months) if every_months is not None else None,
+            months=tuple(sorted(set(months))),
+            pro=bool(t.get("pro", False)),
+            contact=str(t.get("contact", "")),
+            notes=str(t.get("notes", "")),
+        )
+    soon = int(h.get("due_soon_days", 7))
+    if soon < 0:
+        raise ConfigError("house.due_soon_days must be 0 or more")
+    return House(tasks=tasks, due_soon_days=soon)
 
 
 def parse_config(raw: dict[str, Any]) -> HouseholdConfig:
@@ -247,39 +260,6 @@ def parse_config(raw: dict[str, Any]) -> HouseholdConfig:
             raise ConfigError(f"{where}: references unknown gauge {act.gauge!r}")
         activities[key] = act
 
-    pets: dict[str, Pet] = {}
-    for key, p in (raw.get("pets") or {}).items():
-        where = f"pets.{key}"
-        care = tuple(
-            CareTask(
-                key=str(_require(c, "task", f"{where}.care")),
-                label=str(c.get("label") or c["task"]),
-                every_days=int(_require(c, "every_days", f"{where}.care")),
-            )
-            for c in (p.get("care") or [])
-        )
-        target = p.get("target_weight_lb")
-        if target is not None and (len(target) != 2 or float(target[0]) > float(target[1])):
-            raise ConfigError(f"{where}.target_weight_lb: use [low, high]")
-        pets[key] = Pet(
-            key=key,
-            name=str(_require(p, "name", where)),
-            species=str(_require(p, "species", where)),
-            care=care,
-            target_weight_lb=(float(target[0]), float(target[1])) if target else None,
-            feeding=str(p.get("feeding", "")),
-            notes=str(p.get("notes", "")),
-        )
-
-    sitter_raw = raw.get("sitter") or {"name": "Pet sitter"}
-    sitter = Sitter(
-        name=str(sitter_raw.get("name", "Pet sitter")),
-        channel=str(sitter_raw.get("channel", "outbox")),
-        house_notes=str(sitter_raw.get("house_notes", "")),
-    )
-    if sitter.channel not in {"outbox", "webhook"}:
-        raise ConfigError("sitter.channel must be 'outbox' or 'webhook'")
-
     policy = {str(tool): Tier.parse(str(tier)) for tool, tier in (raw.get("policy") or {}).items()}
 
     aq_raw = raw.get("air_quality") or {}
@@ -316,47 +296,9 @@ def parse_config(raw: dict[str, Any]) -> HouseholdConfig:
             notes=str(t.get("notes", "")),
         )
 
-    vet = None
-    if raw.get("vet"):
-        v = raw["vet"]
-        vet = Vet(
-            name=str(_require(v, "name", "vet")),
-            phone=str(v.get("phone", "")),
-            emergency=str(v.get("emergency", "")),
-        )
-
-    supplies: dict[str, Supply] = {}
-    for key, s_raw in (raw.get("supplies") or {}).items():
-        where = f"supplies.{key}"
-        supply = Supply(
-            key=key,
-            label=str(_require(s_raw, "label", where)),
-            unit=str(_require(s_raw, "unit", where)),
-            daily_use=float(_require(s_raw, "daily_use", where)),
-            low_days=float(s_raw.get("low_days", 7)),
-            pets=tuple(str(x) for x in (s_raw.get("pets") or [])),
-            reorder_note=str(s_raw.get("reorder_note", "")),
-        )
-        if supply.daily_use <= 0:
-            raise ConfigError(f"{where}.daily_use must be positive")
-        unknown = set(supply.pets) - set(pets)
-        if unknown:
-            raise ConfigError(f"{where}: unknown pets {sorted(unknown)}")
-        supplies[key] = supply
-
-    homecoming = None
-    if raw.get("homecoming"):
-        h = raw["homecoming"]
-        arrival = h.get("arrival")
-        homecoming = Homecoming(
-            pet=str(_require(h, "pet", "homecoming")),
-            arrival=date.fromisoformat(str(arrival)) if arrival else None,
-            resident_dogs=tuple(str(x) for x in (h.get("resident_dogs") or [])),
-            resident_cats=tuple(str(x) for x in (h.get("resident_cats") or [])),
-        )
-        unknown = {homecoming.pet, *homecoming.resident_dogs, *homecoming.resident_cats} - set(pets)
-        if unknown:
-            raise ConfigError(f"homecoming: unknown pets {sorted(unknown)}")
+    house = None
+    if raw.get("house"):
+        house = _parse_house(raw["house"])
 
     garden = None
     if raw.get("garden"):
@@ -382,16 +324,12 @@ def parse_config(raw: dict[str, Any]) -> HouseholdConfig:
         dog_heat_limit_f=float(raw.get("dog_heat_limit_f", 85)),
         gauges=gauges,
         activities=activities,
-        pets=pets,
-        sitter=sitter,
         policy=policy,
         paw_limit_f=float(raw.get("paw_limit_f", 125)),
         air_quality=air_quality,
         tides=tides,
         trails=trails,
-        vet=vet,
-        supplies=supplies,
-        homecoming=homecoming,
+        house=house,
         garden=garden,
         movies=movies,
     )
